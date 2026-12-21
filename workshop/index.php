@@ -1,3 +1,66 @@
+<?php
+    require_once 'functions.php';
+    require __DIR__ . '/connect.php';
+
+    $search  = trim($_GET['q'] ?? '');
+    $filter  = trim($_GET['filter'] ?? '');
+    $page    = max(1, (int) ($_GET['page'] ?? 1));
+    $perPage = 3; // the workshop uses 10; with only a few courses 3 lets you test page 2
+
+    $where  = [];
+    $params = [];
+
+    if ($search !== '') {
+    $where[]          = 'c.CourseName LIKE :search';
+    $params['search'] = '%' . $search . '%';
+    }
+    if ($filter !== '') {
+    $where[]          = 'c.LevelID = :filter';
+    $params['filter'] = $filter;
+    }
+
+    $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+    $fromSql  = ' FROM Course c INNER JOIN CourseLevel l ON c.LevelID = l.LevelID';
+
+    $count = $pdo->prepare('SELECT COUNT(*)' . $fromSql . $whereSql);
+    $count->execute($params);
+    $totalRecords = (int) $count->fetchColumn();
+    $totalPages   = max(1, (int) ceil($totalRecords / $perPage));
+    $page         = min($page, $totalPages);
+    $offset       = ($page - 1) * $perPage;
+
+    $sql = 'SELECT c.CourseID, c.CourseCode, c.CourseName, c.Description, c.Image, c.UploadedImage,
+               c.Alt, c.Weeks, c.Featured, c.SyllabusLink, l.LevelName'
+    . $fromSql . $whereSql
+    . ' ORDER BY c.CourseID LIMIT :limit OFFSET :offset';
+    $stmt = $pdo->prepare($sql);
+    foreach ($params as $key => $value) {
+    $stmt->bindValue(':' . $key, $value);
+    }
+    $stmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+    $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+    $stmt->execute();
+    $courses = $stmt->fetchAll();
+
+    // all levels (for the filter) and all courses (for the Week 2 summary sections)
+    $stmt = $pdo->prepare('SELECT LevelID, LevelName FROM CourseLevel ORDER BY LevelID');
+    $stmt->execute();
+    $levels = $stmt->fetchAll();
+
+    $stmt = $pdo->prepare(
+    'SELECT c.CourseID, c.CourseCode, c.CourseName, c.Description, c.Image, c.UploadedImage,
+            c.Alt, c.Weeks, c.Featured, c.SyllabusLink, l.LevelName
+     FROM Course c
+     INNER JOIN CourseLevel l ON c.LevelID = l.LevelID
+     ORDER BY c.CourseID'
+    );
+    $stmt->execute();
+    $allCourses = $stmt->fetchAll();
+
+    $beginnerCourses = getCoursesByLevel($allCourses, "Beginner");
+    $courseSummaries = getCourseSummaries($allCourses);
+    $totalWeeks      = getTotalWeeks($allCourses);
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -16,6 +79,7 @@
       <a href="#tutorials">Tutorials</a>
       <a href="#announcements">Announcements</a>
       <a href="#support">Support</a>
+      <a href="add.php">Add course</a>
     </nav>
   </header>
 
@@ -24,103 +88,83 @@
     <main>
       <h1>Learn at your own pace</h1>
       <p>Module notes, study guides, tutorials and academic updates, organised in one place.</p>
-      <?php
-          require_once 'functions.php';
-
-          $featuredCourses = [
-              [
-                  'title'       => 'CS101: Introduction to Programming',
-                  'description' => 'Variables, control flow, functions and debugging, with a small project every two weeks.',
-                  'image'       => 'images/cs101.jpg',
-                  'alt'         => 'Python code in a text editor',
-                  'category'    => [
-                      'Level'  => 'Beginner',
-                      'Length' => 12,
-                  ],
-                  'link'        => '#modules',
-                  'featured'    => true,
-              ],
-              [
-                  'title'       => 'MATH201: Calculus II',
-                  'description' => 'Integration techniques, sequences and series, with weekly problem sets.',
-                  'image'       => 'images/math201.jpg',
-                  'alt'         => 'Graph of x squared with the area under the curve shaded',
-                  'category'    => [
-                      'Level'  => 'Intermediate',
-                      'Length' => 10,
-                  ],
-                  'link'        => '#modules',
-                  'featured'    => false,
-              ],
-              [
-                  'title'       => 'BIO110: Cell Biology',
-                  'description' => 'Cell structure, metabolism and genetics, with lab report templates.',
-                  'image'       => 'images/bio110.jpg',
-                  'alt'         => 'Diagram of a cell with a nucleus',
-                  'category'    => [
-                      'Level'  => 'Beginner',
-                      'Length' => 8,
-                  ],
-                  'link'        => '#modules',
-                  'featured'    => false,
-              ],
-              [
-                  'title'       => 'ENG150: Academic Writing',
-                  'description' => 'Plan, draft and cite a research essay with feedback checkpoints.',
-                  'image'       => 'images/eng150.jpg',
-                  'alt'         => 'Essay plan on paper with a pencil',
-                  'category'    => [
-                      'Level'  => 'Beginner',
-                      'Length' => 6,
-                  ],
-                  'link'        => '#modules',
-                  'featured'    => false,
-              ],
-          ];
-
-          $beginnerCourses = getCoursesByLevel($featuredCourses, "Beginner");
-          $courseSummaries = getCourseSummaries($featuredCourses);
-          $totalWeeks      = getTotalWeeks($featuredCourses);
-      ?>
 
       <section id="modules">
         <h2>Modules</h2>
+
+        <form method="get" action="index.php#modules" class="search">
+          <input type="search" name="q" placeholder="Search"
+                 value="<?php echo htmlspecialchars($search) ?>">
+          <select name="filter">
+            <option value="">All levels</option>
+            <?php foreach ($levels as $l): ?>
+              <option value="<?php echo (int) $l['LevelID'] ?>"<?php echo (string) $l['LevelID'] === $filter ? ' selected' : '' ?>>
+                <?php echo htmlspecialchars($l['LevelName']) ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+          <button type="submit">Search</button>
+          <a href="index.php#modules">Reset</a>
+        </form>
+
         <div class="cards">
 
-          <?php foreach ($featuredCourses as $course): ?>
-            <article class="card<?php echo $course['featured'] ? ' featured' : '' ?>">
-              <img
-                src="<?php echo $course['image'] ?>"
-                alt="<?php echo $course['alt'] ?>"
-              >
-              <h3><?php echo $course['title'] ?></h3>
-              <p><?php echo $course['description'] ?></p>
+          <?php if (! $courses): ?>
+            <p>No records found.</p>
+          <?php endif; ?>
+
+          <?php foreach ($courses as $course): ?>
+            <article class="card<?php echo $course['Featured'] ? ' featured' : '' ?>">
+              <?php $src = ! empty($course['UploadedImage']) ? 'uploads/' . rawurlencode($course['UploadedImage']) : $course['Image']; ?>
+              <?php if (! empty($src)): ?>
+                <img src="<?php echo htmlspecialchars($src) ?>" alt="<?php echo htmlspecialchars($course['Alt']) ?>">
+              <?php endif; ?>
+              <h3><?php echo htmlspecialchars($course['CourseCode'] . ': ' . $course['CourseName']) ?></h3>
+              <p><?php echo htmlspecialchars($course['Description']) ?></p>
               <p>
-                <?php echo formatDuration((int) $course['category']['Length']) ?>
-                | <?php echo $course['category']['Level'] ?>
+                <?php echo htmlspecialchars(formatDuration((int) $course['Weeks'])) ?>
+                | <?php echo htmlspecialchars($course['LevelName']) ?>
               </p>
-              <a class="button" href="<?php echo $course['link'] ?>">View syllabus</a>
+              <a class="button" href="<?php echo htmlspecialchars($course['SyllabusLink']) ?>">View syllabus</a>
+              <a href="edit.php?id=<?php echo (int) $course['CourseID'] ?>">Edit</a>
+              <a href="delete.php?id=<?php echo (int) $course['CourseID'] ?>">Delete</a>
             </article>
           <?php endforeach; ?>
 
         </div>
+
+        <p class="pages">
+          <?php
+              for ($i = 1; $i <= $totalPages; $i++) {
+                  $linkParams = ['page' => $i];
+                  if ($search !== '') {
+                      $linkParams['q'] = $search;
+                  }
+                  if ($filter !== '') {
+                      $linkParams['filter'] = $filter;
+                  }
+                  $url = 'index.php?' . http_build_query($linkParams) . '#modules';
+                  echo '<a href="' . htmlspecialchars($url) . '">' . $i . '</a> ';
+              }
+          ?>
+        </p>
       </section>
       <section id="beginner-courses">
         <h2>Beginner Courses</h2>
         <div class="cards">
           <?php foreach ($beginnerCourses as $course): ?>
             <article class="card">
-              <img
-                src="<?php echo $course['image'] ?>"
-                alt="<?php echo $course['alt'] ?>"
-              >
-              <h3><?php echo $course['title'] ?></h3>
-              <p><?php echo $course['description'] ?></p>
+              <?php $src = ! empty($course['UploadedImage']) ? 'uploads/' . rawurlencode($course['UploadedImage']) : $course['Image']; ?>
+              <?php if (! empty($src)): ?>
+                <img src="<?php echo htmlspecialchars($src) ?>" alt="<?php echo htmlspecialchars($course['Alt']) ?>">
+              <?php endif; ?>
+              <h3><?php echo htmlspecialchars($course['CourseCode'] . ': ' . $course['CourseName']) ?></h3>
+              <p><?php echo htmlspecialchars($course['Description']) ?></p>
               <p>
-                <?php echo formatDuration((int) $course['category']['Length']) ?>
-                | <?php echo $course['category']['Level'] ?>
+                <?php echo htmlspecialchars(formatDuration((int) $course['Weeks'])) ?>
+                | <?php echo htmlspecialchars($course['LevelName']) ?>
               </p>
-              <a class="button" href="<?php echo $course['link'] ?>">View syllabus</a>
+              <a class="button" href="<?php echo htmlspecialchars($course['SyllabusLink']) ?>">View syllabus</a>
             </article>
           <?php endforeach; ?>
         </div>
@@ -129,10 +173,10 @@
         <h2>Course at a glance</h2>
         <ul>
           <?php foreach ($courseSummaries as $summary): ?>
-            <li><?php echo $summary ?></li>
+            <li><?php echo htmlspecialchars($summary) ?></li>
           <?php endforeach; ?>
         </ul>
-        <p>Total study time: <?php echo formatDuration($totalWeeks) ?></p>
+        <p>Total study time: <?php echo htmlspecialchars(formatDuration($totalWeeks)) ?></p>
       </section>
 
       <section id="guides">
@@ -162,10 +206,12 @@
 
       <section id="tutorials">
         <h2>Tutorials</h2>
-          <figure>
-            <img src="images/study-plan.jpg" alt="Three 40-minute study blocks separated by 10-minute breaks">
-            <figcaption>Figure 1. A study session: three 40-minute blocks with short breaks.</figcaption>
-          </figure>
+
+        <figure>
+          <img src="images/study-plan.jpg" alt="Three 40-minute study blocks separated by 10-minute breaks">
+          <figcaption>Figure 1. A study session: three 40-minute blocks with short breaks.</figcaption>
+        </figure>
+
         <h3>Video tutorial</h3>
         <video controls>
           <source src="media/tutorial.mp4" type="video/mp4">
