@@ -1,35 +1,36 @@
 <?php
-    require __DIR__ . '/connect.php';
+require 'auth_check.php';
+require __DIR__ . '/connect.php';
 
-    $id = filter_var($_GET['id'] ?? '', FILTER_VALIDATE_INT);
-    if ($id === false || $id < 1) {
+$id = filter_var($_GET['id'] ?? '', FILTER_VALIDATE_INT);
+if ($id === false || $id < 1) {
     header('Location: index.php');
     exit;
-    }
+}
 
-    $stmt = $pdo->prepare(
+$stmt = $pdo->prepare(
     'SELECT CourseID, CourseCode, CourseName, Description, Alt, LevelID, Weeks, UploadedImage
      FROM Course WHERE CourseID = :id'
-    );
-    $stmt->execute(['id' => $id]);
-    $record = $stmt->fetch();
-    if (! $record) {
+);
+$stmt->execute(['id' => $id]);
+$record = $stmt->fetch();
+if (!$record) {
     exit('Record not found.');
-    }
+}
 
-    $stmt = $pdo->prepare('SELECT LevelID, LevelName FROM CourseLevel ORDER BY LevelID');
-    $stmt->execute();
-    $levels = $stmt->fetchAll();
+$stmt = $pdo->prepare('SELECT LevelID, LevelName FROM CourseLevel ORDER BY LevelID');
+$stmt->execute();
+$levels = $stmt->fetchAll();
 
-    $errors      = [];
-    $code        = $record['CourseCode'];
-    $name        = $record['CourseName'];
-    $description = $record['Description'];
-    $alt         = $record['Alt'];
-    $level       = $record['LevelID'];
-    $weeks       = $record['Weeks'];
+$errors = [];
+$code        = $record['CourseCode'];
+$name        = $record['CourseName'];
+$description = $record['Description'];
+$alt         = $record['Alt'];
+$level       = $record['LevelID'];
+$weeks       = $record['Weeks'];
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $code        = trim($_POST['code'] ?? '');
     $name        = trim($_POST['name'] ?? '');
     $description = trim($_POST['description'] ?? '');
@@ -50,7 +51,7 @@
         $errors[] = 'Alt text is required (150 characters at most).';
     }
     if (filter_var($level, FILTER_VALIDATE_INT) === false
-        || ! in_array((int) $level, array_column($levels, 'LevelID'))) {
+        || !in_array((int) $level, array_column($levels, 'LevelID'))) {
         $errors[] = 'Please choose a valid level.';
     }
     if (filter_var($weeks, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
@@ -65,7 +66,7 @@
     ];
     $imageFile = null;
     $imagePath = null;
-    $mime      = null;
+    $mime = null;
 
     $file = $_FILES['file'] ?? null;
     if ($file !== null && $file['error'] !== UPLOAD_ERR_NO_FILE) {
@@ -75,25 +76,25 @@
             $errors[] = 'File is too large (maximum 2 MB).';
         } else {
             $finfo = new finfo(FILEINFO_MIME_TYPE);
-            $mime  = $finfo->file($file['tmp_name']);
-            if (! isset($allowed[$mime])) {
+            $mime = $finfo->file($file['tmp_name']);
+            if (!isset($allowed[$mime])) {
                 $errors[] = 'Only JPG, PNG or WEBP images are allowed.';
-                $mime     = null;
+                $mime = null;
             }
         }
     }
 
-    if (! $errors && $mime !== null) {
+    if (!$errors && $mime !== null) {
         $imageFile = bin2hex(random_bytes(16)) . '.' . $allowed[$mime];
         $imagePath = __DIR__ . '/uploads/' . $imageFile;
-        if (! move_uploaded_file($file['tmp_name'], $imagePath)) {
-            $errors[]  = 'The image could not be saved.';
+        if (!move_uploaded_file($file['tmp_name'], $imagePath)) {
+            $errors[] = 'The image could not be saved.';
             $imageFile = null;
             $imagePath = null;
         }
     }
 
-    if (! $errors) {
+    if (!$errors) {
         try {
             $stmt = $pdo->prepare(
                 'UPDATE Course
@@ -103,13 +104,13 @@
                  WHERE CourseID = :id'
             );
             $stmt->execute([
-                'code'  => $code, 'name' => $name, 'description'  => $description,
-                'alt'   => $alt, 'level' => (int) $level, 'weeks' => (int) $weeks,
+                'code' => $code, 'name' => $name, 'description' => $description,
+                'alt' => $alt, 'level' => (int) $level, 'weeks' => (int) $weeks,
                 'image' => $imageFile, // NULL keeps the current image
-                'id'    => $id,
+                'id' => $id,
             ]);
 
-            if ($imageFile !== null && ! empty($record['UploadedImage'])) {
+            if ($imageFile !== null && !empty($record['UploadedImage'])) {
                 $oldPath = __DIR__ . '/uploads/' . basename($record['UploadedImage']);
                 if (is_file($oldPath)) {
                     unlink($oldPath);
@@ -126,7 +127,7 @@
             $errors[] = 'The record could not be saved. The course code may already exist.';
         }
     }
-    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -143,6 +144,7 @@
     <nav>
       <a href="index.php#modules">Modules</a>
       <a href="add.php">Add course</a>
+      <a href="logout.php">Logout</a>
     </nav>
   </header>
 
@@ -152,36 +154,36 @@
     <?php if ($errors): ?>
       <ul class="errors">
         <?php foreach ($errors as $error): ?>
-          <li><?php echo htmlspecialchars($error) ?></li>
+          <li><?= htmlspecialchars($error) ?></li>
         <?php endforeach; ?>
       </ul>
     <?php endif; ?>
 
     <form method="post" enctype="multipart/form-data">
       <label for="code">Course code</label>
-      <input type="text" id="code" name="code" value="<?php echo htmlspecialchars($code) ?>">
+      <input type="text" id="code" name="code" value="<?= htmlspecialchars($code) ?>">
 
       <label for="name">Course name</label>
-      <input type="text" id="name" name="name" value="<?php echo htmlspecialchars($name) ?>">
+      <input type="text" id="name" name="name" value="<?= htmlspecialchars($name) ?>">
 
       <label for="description">Description</label>
-      <textarea id="description" name="description" rows="4"><?php echo htmlspecialchars($description) ?></textarea>
+      <textarea id="description" name="description" rows="4"><?= htmlspecialchars($description) ?></textarea>
 
       <label for="alt">Image description (alt text)</label>
-      <input type="text" id="alt" name="alt" value="<?php echo htmlspecialchars($alt) ?>">
+      <input type="text" id="alt" name="alt" value="<?= htmlspecialchars($alt) ?>">
 
       <label for="level">Level</label>
       <select id="level" name="level">
         <option value="">Choose a level</option>
         <?php foreach ($levels as $l): ?>
-          <option value="<?php echo (int) $l['LevelID'] ?>"<?php echo (string) $l['LevelID'] === (string) $level ? ' selected' : '' ?>>
-            <?php echo htmlspecialchars($l['LevelName']) ?>
+          <option value="<?= (int) $l['LevelID'] ?>"<?= (string) $l['LevelID'] === (string) $level ? ' selected' : '' ?>>
+            <?= htmlspecialchars($l['LevelName']) ?>
           </option>
         <?php endforeach; ?>
       </select>
 
       <label for="weeks">Length (weeks)</label>
-      <input type="number" id="weeks" name="weeks" min="1" value="<?php echo htmlspecialchars($weeks) ?>">
+      <input type="number" id="weeks" name="weeks" min="1" value="<?= htmlspecialchars($weeks) ?>">
 
       <label for="file">Image (JPG, PNG or WEBP, maximum 2 MB). Leave empty to keep the current image.</label>
       <input type="file" id="file" name="file"

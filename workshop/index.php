@@ -1,11 +1,12 @@
 <?php
+    require 'session_config.php';
     require_once 'functions.php';
     require __DIR__ . '/connect.php';
 
     $search  = trim($_GET['q'] ?? '');
     $filter  = trim($_GET['filter'] ?? '');
     $page    = max(1, (int) ($_GET['page'] ?? 1));
-    $perPage = 3; // the workshop uses 10; with only a few courses 3 lets you test page 2
+    $perPage = 3;
 
     $where  = [];
     $params = [];
@@ -80,6 +81,12 @@
       <a href="#announcements">Announcements</a>
       <a href="#support">Support</a>
       <a href="add.php">Add course</a>
+      <?php if (isset($_SESSION['user_id'])): ?>
+        <a href="logout.php">Logout (<?php echo htmlspecialchars($_SESSION['username']) ?>)</a>
+      <?php else: ?>
+        <a href="login.php">Login</a>
+        <a href="register.php">Register</a>
+      <?php endif; ?>
     </nav>
   </header>
 

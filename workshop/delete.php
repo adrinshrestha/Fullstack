@@ -1,26 +1,27 @@
 <?php
-    require __DIR__ . '/connect.php';
+require 'auth_check.php';
+require __DIR__ . '/connect.php';
 
-    $id = filter_var($_GET['id'] ?? '', FILTER_VALIDATE_INT);
-    if ($id === false || $id < 1) {
+$id = filter_var($_GET['id'] ?? '', FILTER_VALIDATE_INT);
+if ($id === false || $id < 1) {
     header('Location: index.php');
     exit;
-    }
+}
 
-    $stmt = $pdo->prepare('SELECT CourseID, CourseName, UploadedImage FROM Course WHERE CourseID = :id');
-    $stmt->execute(['id' => $id]);
-    $record = $stmt->fetch();
-    if (! $record) {
+$stmt = $pdo->prepare('SELECT CourseID, CourseName, UploadedImage FROM Course WHERE CourseID = :id');
+$stmt->execute(['id' => $id]);
+$record = $stmt->fetch();
+if (!$record) {
     exit('Record not found.');
-    }
+}
 
-    $error = '';
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+$error = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $del = $pdo->prepare('DELETE FROM Course WHERE CourseID = :id');
         $del->execute(['id' => $id]);
 
-        if (! empty($record['UploadedImage'])) {
+        if (!empty($record['UploadedImage'])) {
             $path = __DIR__ . '/uploads/' . basename($record['UploadedImage']);
             if (is_file($path)) {
                 unlink($path);
@@ -33,7 +34,7 @@
         error_log($e->getMessage());
         $error = 'This record could not be deleted.';
     }
-    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -50,6 +51,7 @@
     <nav>
       <a href="index.php#modules">Modules</a>
       <a href="add.php">Add course</a>
+      <a href="logout.php">Logout</a>
     </nav>
   </header>
 
@@ -57,11 +59,11 @@
     <h1>Delete course</h1>
 
     <?php if ($error): ?>
-      <p class="error"><?php echo htmlspecialchars($error) ?></p>
+      <p class="error"><?= htmlspecialchars($error) ?></p>
     <?php endif; ?>
 
     <p>Are you sure you want to delete
-      <strong><?php echo htmlspecialchars($record['CourseName']) ?></strong>?</p>
+      <strong><?= htmlspecialchars($record['CourseName']) ?></strong>?</p>
     <form method="post">
       <button type="submit">Yes, delete</button>
       <a href="index.php">Cancel</a>
